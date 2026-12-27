@@ -8,12 +8,18 @@
     <meta property="og:title" content="木旋社 · 可以亲手做木器的三维工坊" />
     <meta property="og:image" content="https://jevonscode.github.io/grainspin/art/cover.jpg" />
     <link rel="icon" href="art/sign.svg" />
-    <link rel="stylesheet" href="atelier.css" />
+    <link rel="preload" href="art/font/grain-serif.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="art/font/grain-sans.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="atelier.css?v=2" />
+    <link rel="stylesheet" href="game.css?v=2" />
     <title>木旋社 · Grainspin</title>
   </head>
   <body>
     <main id="app">
-      <canvas id="work" aria-label="立体车床，在木料上拖动刀具，拖动空白处转动视角"></canvas>
+      <canvas
+        id="work"
+        aria-label="立体车床，触屏时刀尖在指尖上方，沿虚线拖动刀具，拖动空白处转动视角"
+      ></canvas>
       <div id="fade"></div>
       <canvas id="guide" aria-hidden="true"></canvas>
       <header>
@@ -31,10 +37,22 @@
       <div id="swatches"></div>
       <div id="edit"></div>
       <div id="room"></div>
+      <button id="fold" data-a="expand" aria-label="展开工坊菜单" title="展开工坊菜单">
+        <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
+      </button>
+      <button id="collapse" data-a="collapse">继续车木</button>
+      <div id="grade" hidden></div>
+      <svg id="sight" aria-hidden="true" hidden>
+        <path id="thread" />
+        <circle id="hold" r="12" />
+        <circle id="contact" r="8.5" />
+        <circle id="spark" r="2.6" />
+      </svg>
+      <div id="probe" aria-hidden="true" hidden></div>
       <div id="notify" role="status"></div>
       <div id="wait"><img src="art/sign.svg" alt="" /><b>正在打开工坊</b></div>
       <dialog id="pop"></dialog>
     </main>
-    <script type="module" src="studio.js"></script>
+    <script type="module" src="studio.js?v=2"></script>
   </body>
 </html>

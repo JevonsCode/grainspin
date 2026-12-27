@@ -1,3 +1,4 @@
+import { lift, drawSight, craft, grades, salvage, salvageNames } from './play.js'
 import {
   N,
   R,
@@ -15,6 +16,8 @@ import {
   blank,
   carve,
   stats,
+  glazeAt,
+  steady,
   encode,
   decode,
 } from './forms.js'
@@ -36,6 +39,10 @@ try {
 } catch {}
 if (store.mute) sound.mute(true)
 store.marks ??= {}
+store.gallery = Array.isArray(store.gallery)
+  ? store.gallery.filter((item) => item && decode(item.code)).slice(0, 32)
+  : []
+store.rescues ??= {}
 store.gear ??= 1
 const hasGold = () => store.levels.some(Boolean)
 const safeName = (text) =>
@@ -49,7 +56,7 @@ let s,
   piece,
   tool = 0,
   color = 1,
-  guard = true,
+  guard = false,
   drag,
   history = [],
   viewer = false,
@@ -77,7 +84,7 @@ const notice = (t) => {
   timer = setTimeout(() => n.classList.remove('on'), 1700)
 }
 function save() {
-  if (!viewer) store.active = { plan, piece, tool, color, guard }
+  if (!viewer) store.active = { plan, piece, tool, color, guard, version: 2 }
   try {
     localStorage.setItem(key, JSON.stringify(store))
   } catch {
@@ -94,7 +101,35 @@ function paintUI() {
     tracks[i].querySelector('b').textContent = pct(v)
   }
   const f = $('#finish')
-  f.disabled = !score.done && !viewer
+  const failed = !viewer && plan.target && score.severity === 3
+  const severity = score.severity || 0
+  const art = $('#grade')
+  art.hidden = viewer || !plan.target || score.cut < 0.007
+  art.dataset.level = severity
+  const count = steady(piece, plan)
+  const gradeText = failed
+    ? '削过头了'
+    : severity
+      ? grades[severity] + ' · ' + count + '/8'
+      : '贴线 ' + count + ' / 8'
+  if (art.textContent !== gradeText) art.textContent = gradeText
+  f.disabled = !score.done && !viewer && !failed
+  f.dataset.a = viewer ? 'challenge' : failed ? 'rescue' : 'finish'
+  let caption = viewer
+    ? '挑战同款'
+    : failed
+      ? '救这块木料'
+      : plan.id === -3
+        ? '收下改作'
+        : !plan.target
+          ? '收藏作品'
+          : severity && score.done
+            ? '交付瑕品'
+            : '交付作品'
+  if (f.textContent !== caption) f.textContent = caption
+  document.body.classList.toggle('damaged', !!failed)
+  document.body.classList.toggle('canFinish', !f.disabled)
+  document.body.classList.toggle('choosing', !viewer && (tool === 2 || tool === 3))
   f.className = f.disabled ? '' : 'ready'
   for (let i = 0; i < score.bands.length; i++) {
     const btn = $('#bands').children[i],
@@ -103,42 +138,44 @@ function paintUI() {
     btn.querySelector('span').textContent = ok ? '✓' : paints[plan.rings[i][1]][0].slice(0, 1)
   }
   const j = band(),
-    next = score.shape < 0.86 ? 0 : score.polish < 0.72 ? 2 : j >= 0 ? 3 : -1
+    next = score.shape < 0.66 ? 0 : score.polish < 0.68 ? 2 : j >= 0 ? 3 : -1
   for (let i = 0; i < tools.length; i++) {
     const q = $('#tools').children[i]
     q.classList.toggle('on', i === tool)
     q.classList.toggle('suggest', !!plan.target && next === i && tool !== i && (!isBlade(tool) || next >= 2))
   }
+  const touch = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0
   let hint = viewer
-    ? '拖动赏玩 · 双指或滚轮缩放'
-    : !plan.target
-      ? '向木心进刀，随手做一件喜欢的器物'
-      : score.done
-        ? '可以交付了，也可以继续精修'
-        : next === 0
-          ? guard
-            ? '按住木料上下削 · 越靠近木心削得越深'
-            : '护线已关，沿虚线慢慢削'
+    ? '转一转，看看木纹'
+    : failed
+      ? '木料削多了，可撤销或改作'
+      : score.done && plan.target
+        ? severity
+          ? '有瑕疵也能交付'
+          : '可以交付，也能再修一刀'
+        : !plan.target
+          ? '向木心进刀，试试削出细腰'
           : next === 2
-            ? '换砂纸，上下抚过整件木器'
-            : '用' + paints[plan.rings[j][1]][0] + '点在彩色刻线上'
-  if (!viewer && tool === 4 && (!plan.target || (!score.done && next === 0)))
-    hint = '定点轻压刻细槽 · 慢转更好控刀'
-  if (!viewer && tool === 3 && (j < 0 || next !== 3))
-    hint = color ? '用色刷轻点木身，画一圈' + paints[color][0] : '刷过色带，还原天然木纹'
-  if (
-    !viewer &&
-    plan.target &&
-    !guard &&
-    score.shape < 0.86 &&
-    piece.radius.some((r, i) => r < plan.target[i] - 0.15)
-  )
-    hint = '削过头了，点撤销试试'
+            ? '换砂纸，磨亮整件木器'
+            : next === 3
+              ? '点' + paints[plan.rings[j][1]][0] + '，沿色标上色'
+              : score.severity
+                ? '橙色是削深的地方，别再往里推'
+                : guard
+                  ? '缓力只会减速，贴线记得收刀'
+                  : tool === 1
+                    ? '平刀先开坯，弯处换圆刀'
+                    : tool === 4
+                      ? '轻点刻槽，停太久会削穿'
+                      : '沿虚线慢慢削，贴线就收刀'
+  if (!viewer && score.cut < 0.007 && touch) hint = '刀尖在手指上方，沿虚线走刀'
+  if (!viewer && !failed && tool === 3 && (!plan.target || j < 0))
+    hint = color ? paints[color][0] + ' · 抬手再刷可叠色' : '刷过色带，还原木纹'
   const peek = $('#peek span')
   if (peek.textContent !== hint) peek.textContent = hint
   $('#peek').hidden = (tool === 3 || tool === 2) && !viewer && (s.w < 1.1 * s.h || s.h < 560)
   $('[data-a=undo]')?.toggleAttribute('disabled', !history.length)
-  guide(s, piece, plan, score, !viewer)
+  guide(s, piece, plan, score, !viewer, isBlade(tool))
 }
 function controlDrive() {
   const [label, ratio] = gears[store.gear]
@@ -195,7 +232,7 @@ function hud() {
     ? b('remix', '接着做', '', 'free')
     : b('undo', '撤销', '', 'undo', 'desk') +
       b('reset', '重来', '', 'reset', 'desk') +
-      (plan.target ? b('guard', guard ? '护线开' : '护线关', '', 'guard') : '')
+      (plan.target ? b('guard', guard ? '缓力开' : '缓力关', '', 'guard') : '')
   $('#peek').innerHTML = '<span></span>'
   palette()
   paintUI()
@@ -205,8 +242,16 @@ function start(p, part = blank(p), opts = {}) {
   plan = p
   piece = part
   piece.coat ??= 0
+  piece.glaze ??= piece.dye.slice()
   viewer = !!opts.view
-  guard = opts.guard ?? !!plan.target
+  guard = opts.version === 2 && !!opts.guard
+  document.body.classList.remove('focused', 'turning', 'started')
+  document.body.classList.toggle('viewer', viewer)
+  $('#grade').hidden = true
+
+  $('#probe').hidden = true
+  $('#sight').setAttribute('hidden', '')
+  $('#notify').classList.remove('on')
   tool = opts.tool ?? 0
   color = opts.color ?? (plan.rings[0]?.[1] || 1)
   drag = null
@@ -219,6 +264,8 @@ function start(p, part = blank(p), opts = {}) {
   if (viewer) s.elev = 0.28
   s.arrange()
   hud()
+  if (!viewer && (score.cut > 0.008 || score.polish > 0 || piece.dye.some(Boolean) || plan.remnant))
+    document.body.classList.add('focused', 'started')
   save()
 }
 function resume() {
@@ -247,18 +294,26 @@ function refresh() {
 function aim(c) {
   const t = clamp(c.t),
     r = piece.radius[Math.round(t * (N - 1))]
+  s.touching = !!drag?.lift
   s.tool(tool, t, isBlade(tool) ? Math.max(c.depth, r) : r, c.side, color)
+  if (drag?.before) drawSight(s, piece, plan, c, drag, tool)
 }
-function stamp(c, force) {
-  force *= s.drive
+function stamp(c, initial = false) {
+  const now = performance.now()
   const old = drag.last,
-    steps = Math.max(1, Math.ceil(Math.abs(c.t - old.t) * 85))
+    distance = Math.abs(c.t - old.t) * 120
+  const steps = Math.max(1, Math.ceil(distance))
+  const elapsed = clamp((now - drag.tick) * 0.001, 0, 0.06)
+  const force = (initial ? 0.36 : (distance + 35 * elapsed) / steps) * s.drive
+  drag.tick = now
+  c.side = drag.side
+
   let change = 0
   for (let i = 1; i <= steps; i++) {
     const t = old.t + ((c.t - old.t) * i) / steps,
       d = old.depth + ((c.depth - old.depth) * i) / steps
     if (t >= -0.032 && t <= 1.032 && d < R + 0.3)
-      change += carve(piece, plan, tool, clamp(t), d, color, guard, force)
+      change += carve(piece, plan, tool, clamp(t), d, color, guard, force, drag.seen)
   }
   drag.last = c
   drag.change += change
@@ -292,12 +347,17 @@ function stamp(c, force) {
     }
   }
   sound.grind(tool, change, c.depth, resistance[piece.wood], s.speed / 4.4)
-  aim(c)
+  if (c.t > 1.035 || c.t < -0.035) {
+    s.hide()
+    drawSight()
+  } else aim(c)
   if (change > 0 && isBlade(tool))
     s.brushes[tool].position.y += Math.random() * 0.016 * resistance[piece.wood]
 }
 function finishPass(cancel = false) {
   if (!drag) return
+  const oldSeverity = drag.severity || 0
+  const beforeNear = drag.near || 0
   if (drag.before && drag.change) {
     if (cancel) Object.assign(piece, drag.before)
     else {
@@ -307,8 +367,39 @@ function finishPass(cancel = false) {
     refresh()
     save()
     if (!plan.target) $('#sil').innerHTML = svgForm(piece)
+    if (!cancel && tool === 3) {
+      let picked = null
+      for (let i = 0; i < N; i++)
+        if (drag.seen[i]) {
+          const layer = glazeAt(piece, i)
+          if (!picked || picked.depth < layer.depth) picked = layer
+        }
+      if (picked)
+        notice(
+          picked.depth
+            ? picked.depth > 1
+              ? picked.layers.map((k) => paints[k][0]).join(' · ') + '　' + picked.depth + ' 层'
+              : paints[color][0] + ' · 抬手再刷可叠色'
+            : '已擦去颜料',
+        )
+    }
+    if (!cancel && plan.target && isBlade(tool)) {
+      const nowNear = steady(piece, plan)
+      if (score.severity > oldSeverity) {
+        sound.play(1)
+        if (score.severity === 3) notice('这一刀太深了，换个器型试试')
+        else notice(score.severity === 2 ? '削出了缺口 · 可撤销' : '稍微削深了，留意橙色线')
+      } else if (nowNear > beforeNear) {
+        sound.play(2)
+        notice(
+          nowNear === 8 ? '八段贴线 · 漂亮！' : '贴线 +' + (nowNear - beforeNear) + '　' + nowNear + ' / 8',
+        )
+      }
+    }
   }
   drag = null
+  document.body.classList.remove('turning')
+  drawSight(null, null, null, null, null, null)
   sound.stop()
   s.hide()
   canvas.style.cursor = 'crosshair'
@@ -340,10 +431,33 @@ canvas.onpointerdown = (e) => {
   }
   if (fingers.size > 2) return
   sound.start()
-  const c = s.contact(x, y)
-  if (!viewer && c.t >= -0.094 && c.t <= 1.094 && c.depth < R + 0.3 && e.button === 0 && !e.shiftKey) {
-    drag = { id, last: c, before: copy(piece), change: 0 }
-    stamp(c, 1.45)
+  const offset = e.pointerType === 'touch' ? lift(s.h) : 0
+  const c = s.contact(x, y - offset)
+  if (
+    !viewer &&
+    c.t >= -0.094 &&
+    c.t <= 1.094 + offset / Math.max(100, s.map(0)[1] - s.map(1)[1]) &&
+    c.depth < (isBlade(tool) ? R + 0.3 : piece.radius[Math.round(clamp(c.t) * (N - 1))] + 0.14) &&
+    e.button === 0 &&
+    !e.shiftKey
+  ) {
+    drag = {
+      id,
+      x,
+      y,
+      side: c.side,
+      lift: offset,
+      tick: performance.now(),
+      last: c,
+      before: copy(piece),
+      seen: tool === 3 ? new Uint8Array(N) : undefined,
+      change: 0,
+      severity: score.severity,
+      near: steady(piece, plan),
+    }
+    document.body.classList.add('focused', 'turning', 'started')
+    $('#notify').classList.remove('on')
+    stamp(c, true)
   } else {
     drag = { id, x, y }
     s.hide()
@@ -364,9 +478,12 @@ canvas.onpointermove = (e) => {
     return
   }
   if (drag && drag.id !== e.pointerId) return
-  const c = s.contact(x, y)
-  if (drag?.before) stamp(c, 1.12)
-  else if (drag) {
+  const c = s.contact(x, y - (drag?.lift || 0))
+  if (drag?.before) {
+    drag.x = x
+    drag.y = y
+    stamp(c)
+  } else if (drag) {
     s.yaw -= (x - drag.x) * 0.008
     s.elev = clamp(s.elev + (y - drag.y) * 0.004, 0.035, 0.57)
     drag.x = x
@@ -401,6 +518,8 @@ window.addEventListener('blur', () => {
 })
 window.addEventListener('resize', () => {
   if (!s) return
+  finishPass()
+  fingers.clear()
   s.resize()
   s.arrange()
   paintUI()
@@ -417,7 +536,14 @@ const tabs = (r, prefix) => row(rooms.map((v, i) => b(prefix + ':' + i, v, r ===
 function tasks(room) {
   dialog(
     '选一件来做',
-    tabs(room, 'tab') +
+    '<p class="rank">' +
+      craft(store).rank +
+      '　' +
+      craft(store).stars +
+      ' / 72 ★' +
+      (craft(store).to ? '　再得 ' + craft(store).to + ' 星晋级' : '　已达最高段位') +
+      '</p>' +
+      tabs(room, 'tab') +
       '<div class="grid">' +
       plans
         .slice(room * 8, room * 8 + 8)
@@ -477,6 +603,13 @@ function gallery(edit = false) {
       ' 枚<br>' +
       (n ? '本机留存最近 32 件，轻点赏玩' : '交付或收藏后，你的作品会出现在这里') +
       '</p>' +
+      (Object.keys(store.rescues).length
+        ? '<div class="stamps">' +
+          salvageNames
+            .map((name) => '<span class="' + (store.rescues[name] ? 'ink' : '') + '">' + name + '</span>')
+            .join('') +
+          '</div>'
+        : '') +
       (n
         ? '<div class="grid">' +
           store.gallery
@@ -494,20 +627,77 @@ function gallery(edit = false) {
       ),
   )
 }
+function rescue() {
+  const paths = salvage(piece, plan)
+  dialog(
+    paths.length ? '换个做法' : '木料太薄了',
+    '<p>这件' +
+      safeName(plan.name) +
+      '削深了。' +
+      (paths.length
+        ? '沿缺口换张图纸，改作单独收藏，原委托保留。'
+        : '余料不够改作。可以自由修整，或换一块木坯再试。') +
+      '</p>' +
+      (paths.length
+        ? '<div class="remakes">' +
+          paths
+            .map(
+              (alt, i) =>
+                '<button data-a="remake:' +
+                i +
+                '">' +
+                svgForm(alt, 73, 96) +
+                '<b>改作' +
+                alt.name +
+                '</b></button>',
+            )
+            .join('') +
+          '</div>'
+        : '') +
+      row(b('keep', '自由修整') + b('retry', '重做原件', 'primary')),
+  )
+}
 function finish() {
   if (!score.done) return
   s.hide()
   const unlock = plan.id >= 0 && !hasGold()
+  const previous = craft(store)
   if (plan.id >= 0) store.levels[plan.id] = Math.max(score.score, store.levels[plan.id])
   if (manual() && plan.id >= 0) store.marks[plan.id] = true
+  if (plan.id === -3) store.rescues[plan.name] = true
   collect()
   sound.play(3)
-  const all = store.levels.every(Boolean)
+  const all = store.levels.every(Boolean) && plan.id >= 0
+  const rank = craft(store)
   dialog(
-    all ? '二十四件，圆满收工' : plan.target ? '交付成功' : '已放进作品集',
+    plan.id === -3
+      ? '余料新生'
+      : all
+        ? '二十四件，圆满收工'
+        : plan.target
+          ? score.severity
+            ? '带瑕交付'
+            : score.score >= 98
+              ? '巧夺天工'
+              : '交付成功'
+          : '已放进作品集',
     '<div class="reveal"><canvas id="reveal" width="280" height="320"></canvas></div>' +
       (unlock ? '<small class="unlocked">✦ 新工艺解锁 · 在砂纸里试试描金</small>' : '') +
-      (manual() ? '<div class="seal">✦ 徒手成器</div>' : '') +
+      (plan.id === -3
+        ? '<div class="seal">惜木印 · ' + Object.keys(store.rescues).length + ' / 4</div>'
+        : manual()
+          ? '<div class="seal">✦ 徒手成器</div>'
+          : '') +
+      (plan.target
+        ? '<div class="ribbon">' +
+          (score.severity ? grades[score.severity] + ' · ' : '') +
+          steady(piece, plan) +
+          ' / 8 段贴线' +
+          (plan.id >= 0
+            ? '　' + (previous.tier < rank.tier ? '晋升' : '') + rank.rank + ' · ' + rank.stars + ' ★'
+            : '') +
+          '</div>'
+        : '') +
       (plan.target
         ? '<div class="gold">' + stars(score.score) + '</div><b>手艺分 ' + score.score + ' / 100</b>'
         : '') +
@@ -522,9 +712,11 @@ function finish() {
       row(
         b('share', '分享') +
           b('close', '再修修') +
-          (plan.id >= 0 && plan.id < 23
-            ? b('plan:' + (plan.id + 1), '下一件', 'primary')
-            : b('plans', '更多委托', 'primary')),
+          (plan.id === -3
+            ? b('retry', '重做原件', 'primary')
+            : plan.id >= 0 && plan.id < 23
+              ? b('plan:' + (plan.id + 1), '下一件', 'primary')
+              : b('plans', '更多委托', 'primary')),
       ),
   )
 }
@@ -546,9 +738,15 @@ function share() {
   s.flakes.mesh.visible = false
   const zoom = s.zoom,
     elev = s.elev
+  s.poster = true
   s.elev = clamp(s.elev, 0.195, 0.32)
   s.zoom =
-    (clamp(s.w / s.h, 0.12, 1) * (s.w < s.h ? Math.max(7.42, (3.68 * s.h) / s.w) : 6.64)) /
+    (clamp(s.w / s.h, 0.12, 1) *
+      (s.w / s.h < 0.89
+        ? Math.max(7.5, (3.68 * s.h) / s.w, piece.height * 2.32)
+        : s.h < 550 && s.w >= 650
+          ? 6.28
+          : 6.68)) /
     (piece.height + 1.88)
   s.arrange()
   s.draw(0)
@@ -563,27 +761,30 @@ function share() {
     h = canvas.height,
     len = Math.min(a, h)
   g.drawImage(canvas, (a - len) / 2, (h - len) / 2, len, len, 0, 0, 900, 900)
+  s.poster = false
   s.zoom = zoom
   s.elev = elev
   s.flakes.mesh.visible = true
   s.arrange()
   s.draw(0)
   g.fillStyle = '#173d32'
-  g.font = 'bold 41px serif'
+  g.font = "bold 41px 'Grain Serif',serif"
   g.fillText(viewer ? '木旋社 · 工坊纪念' : plan.name, 52, 967, 500)
-  g.font = '26px sans-serif'
+  g.font = "500 26px 'Grain Sans',sans-serif"
   g.fillText(woods[piece.wood][0] + '  ·  ' + rooms[piece.room] + '  ·  ' + finishes[piece.coat], 54, 1016)
   g.fillStyle = '#a66b23'
-  g.font = 'bold 30px serif'
+  g.font = "740 30px 'Grain Serif',serif"
   if (plan.target && score.done) {
     g.fillText(stars(score.score) + '   手艺分 ' + score.score, 52, 1081)
-    if (manual()) {
+    if (manual() || plan.id === -3) {
       g.strokeStyle = '#9d4731'
       g.lineWidth = 3
       g.strokeRect(358, 1044, 177, 48)
       g.fillStyle = '#9d4731'
-      g.font = 'bold 26px serif'
-      g.fillText('✦ 徒手成器', 376, 1077)
+      g.font = "740 26px 'Grain Serif',serif"
+      g.textAlign = 'center'
+      g.fillText(plan.id === -3 ? '✦ 惜木印' : '✦ 徒手成器', 446, 1077)
+      g.textAlign = 'start'
     }
   } else
     g.fillText(
@@ -592,9 +793,9 @@ function share() {
       1081,
     )
   g.fillStyle = '#173d32'
-  g.font = 'bold 23px serif'
+  g.font = "760 23px 'Grain Serif',serif"
   g.fillText('木旋社   G R A I N S P I N', 55, 1140)
-  g.font = '22px sans-serif'
+  g.font = "540 22px 'Grain Sans',sans-serif"
   g.fillText('扫一扫，挑战同款 →', 378, 1140)
   const q = qr(link, { border: 4, ecc: 'M' }),
     k = Math.floor(288 / q.size),
@@ -639,10 +840,34 @@ document.addEventListener('click', async (e) => {
   if (!['mute', 'finish'].includes(a)) sound.play(0)
   if ($('#pieceName')) custom = safeName($('#pieceName').value)
   switch (a) {
+    case 'expand':
+      $('#notify').classList.remove('on')
+      document.body.classList.remove('focused')
+      break
+    case 'collapse':
+      document.body.classList.add('focused')
+      break
+    case 'rescue':
+      rescue()
+      break
+    case 'remake': {
+      const alt = salvage(piece, plan)[n]
+      if (!alt) break
+      start(alt, copy(alt.remnant))
+      notice('沿缺口改做' + alt.name)
+      break
+    }
+    case 'keep':
+      start({ ...free(piece.wood, piece.room, piece.height), name: '随形木作' }, copy(piece))
+      notice('已转为自由创作')
+      break
+    case 'retry':
+      start(plan.challenge ?? plans[plan.source ?? plan.id] ?? plan)
+      break
     case 'drive':
       store.gear = (store.gear + 1) % 3
       controlDrive()
-      notice(['慢转，适合刻槽和收口', '标准转速', '快转，适合开坯和磨光'][store.gear])
+      notice(['慢转，适合刻槽和收口', '常速', '快转，适合开坯和磨光'][store.gear])
       save()
       break
     case 'coat':
@@ -692,7 +917,7 @@ document.addEventListener('click', async (e) => {
     case 'help':
       dialog(
         '车木小笺',
-        '<p>按住木身，上下拖动刨走木料。越往中间，进刀越深。圆口刀适合细节，平口刀一推就是一大片。V 形刀可定点刻出细槽。护线开着时，削到虚线会自动停。点转速切换慢转、标准和快转。</p><p>塑形满 86% 后，用砂纸擦到 72% 的光泽。有彩色刻线的器物，点相应色标，再点刻线内侧。选原木色可以擦掉涂料。用砂纸时可选择木蜡油、哑光或清漆，完成首件委托会解锁描金。</p><p>拖空白转动视角，滚轮或双指缩放。数字键 1–5 换工具，Z 撤销。手艺分达到 93 得两星，98 得三星。全程关闭护线塑形，还能赢得「徒手成器」印章。</p>' +
+        '<p>手机上，刀尖在指腹上方。先从木料外缘靠近，沿虚线走刀。鼠标直接指向切点。拖动空白处转动视角，双指或滚轮缩放。</p><p><b>留一点余量。</b>平刀开坯，圆刀修弯，V 形刀刻槽。停着也会进刀，青色代表贴线，橙色代表削深。缓力可减慢过切，不能替你停刀。</p><p>塑形至少 66%，磨光至少 68%，按图补齐色带就能交付。右侧八枚菱形会逐段点亮，金色表示这段已经贴线。严重削坏可以撤销、改作或重来。按缺口位置改做四种小物，集齐四枚惜木印。</p><p>手艺分 93 得两星，98 得三星。关闭缓力完成可得徒手印。</p><p>同色再刷会加深，换色可叠染。抬手换一笔，保留最近四层。点色板首格擦掉颜料。首件解锁描金。开工后点左上角菜单找回委托和分享。键盘 1–5 换工具，Z 撤销。</p>' +
           row(b('close', '去试试', 'primary') + b('plans', '看委托')),
       )
       break
@@ -726,15 +951,17 @@ document.addEventListener('click', async (e) => {
       start({ ...free(w, r, heights[l]), name: custom || '自由车木' })
       break
     case 'tool':
+      if (document.body.classList.contains('started')) document.body.classList.add('focused')
       selectTool(n)
       break
     case 'color':
+      if (document.body.classList.contains('started')) document.body.classList.add('focused')
       color = n
       tool = 3
       palette()
       paintUI()
       save()
-      notice(paints[n][0])
+      notice(n ? paints[n][0] + ' · 抬手再刷可叠色' : '还原木纹')
       break
     case 'hollow':
       history.push(copy(piece))
@@ -750,15 +977,16 @@ document.addEventListener('click', async (e) => {
       save()
       notice(
         guard
-          ? '刀口会停在虚线处'
+          ? '贴线后进刀变慢，仍会削深'
           : piece.assisted
-            ? '已使用护线，点重来可挑战徒手印'
+            ? '已用缓力，重来可挑战徒手印'
             : '手动进刀，完成可得徒手印',
       )
       break
     case 'undo':
       if (history.length) {
         Object.assign(piece, history.pop())
+        if (stats(piece, plan).cut > 0.008) document.body.classList.add('started', 'focused')
         refresh()
         hud()
         save()
@@ -766,10 +994,12 @@ document.addEventListener('click', async (e) => {
       break
     case 'reset':
       history.push(copy(piece))
-      Object.assign(piece, blank(plan))
+      Object.assign(piece, plan.remnant ? copy(plan.remnant) : blank(plan))
       refresh()
       selectTool(0)
-      notice('换好了木坯，可以撤销')
+      document.body.classList.remove('started', 'focused')
+      if (plan.remnant) document.body.classList.add('started', 'focused')
+      notice(plan.remnant ? '回到改作前的余料' : '换好了木坯，可以撤销')
       break
     case 'view':
       s.zoom = 1
@@ -872,7 +1102,7 @@ function tick(now) {
   }
   if (dt < 0.014) return
   last = now
-  if (drag?.before) stamp(drag.last, dt * 82)
+  if (drag?.before) stamp(drag.last)
   if (changed) refresh()
   s.draw(dt, viewer || (!!drag && !drag.before))
   $('#wait').hidden = true
@@ -882,6 +1112,14 @@ function init() {
     toolBar()
     s = new Studio(canvas)
     route()
+    if (new URLSearchParams(location.search).has('measure')) {
+      window.rimAt = (t) => {
+        const i = Math.round(clamp(t) * (N - 1)),
+          r = piece.radius[i],
+          [x, y] = s.map(t, r)
+        return { x, y, r, tx: plan.target ? s.map(t, plan.target[i])[0] : null }
+      }
+    }
     addEventListener('hashchange', route)
     requestAnimationFrame(tick)
   } catch (err) {

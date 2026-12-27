@@ -1,4 +1,4 @@
-import { N, woods, tools, paints } from './forms.js'
+import { glazeAt, N, R, zones, woods, tools, paints } from './forms.js'
 const icons = {
   drive: 'M3 17a10 10 0 0 1 18 0M5 18h14M12 16l4-7M8 10l-1-2M12 8V6',
   sound: 'M3 9h4l5-4v14l-5-4H3z M16 8q4 4 0 8 M19 5q7 7 0 14',
@@ -43,7 +43,7 @@ export function svgForm(item, w = 47, h = 64) {
         '" width="' +
         2 * a +
         '" height="4" fill="' +
-        paints[c][1] +
+        glazeAt(item, i).hex +
         '"/>'
     }
   if (item.dye)
@@ -80,7 +80,7 @@ export function toolBar() {
     .map((v, i) => `<button data-a="tool:${i}" aria-label="${v}">${toolIcon(i)}${v}</button>`)
     .join('')
 }
-export function guide(s, piece, plan, score, on) {
+export function guide(s, piece, plan, score, on, blade) {
   const c = $('#guide'),
     d = Math.min(devicePixelRatio, 2)
   if (c.width !== Math.round(s.w * d) || c.height !== Math.round(s.h * d)) {
@@ -92,22 +92,69 @@ export function guide(s, piece, plan, score, on) {
   g.clearRect(0, 0, s.w, s.h)
   if (!on || !plan.target) return
   g.lineCap = 'round'
-  if (score.shape < 0.991) {
-    for (let z of [-1, 1]) {
-      g.beginPath()
-      for (let i = 0; i < N; i++) g.lineTo(...s.map(i / (N - 1), plan.target[i], z))
-      g.setLineDash([6, 5])
-      g.strokeStyle = '#13372c96'
-      g.lineWidth = 4
-      g.stroke()
-      g.strokeStyle = '#edfff2'
-      g.lineWidth = 2
-      g.stroke()
+  if (blade || score.shape < 0.66) {
+    // Draw the missing stock between the current spun surface and the pattern.
+    // A break in the green line marks precisely where the blade cut too far.
+    const status = plan.target.map((r, i) => {
+      const d = piece.radius[i] - r
+      return d < -0.075 ? 2 : Math.abs(d) <= 0.048 ? 1 : 0
+    })
+    g.lineJoin = 'round'
+    for (const side of [-1, 1]) {
+      const pts = plan.target.map((r, i) => s.map(i / (N - 1), r, side))
+      for (let first = 0; first < N;) {
+        const state = status[first]
+        let last = first
+        while (last + 1 < N && state === status[last + 1]) last++
+        const lo = Math.max(0, first - 1)
+        const hi = Math.min(N - 1, Math.max(last, lo + 1))
+        if (state === 2) {
+          g.beginPath()
+          for (let k = lo; k <= hi; k++) g.lineTo(...pts[k])
+          for (let k = hi; k >= lo; k--) g.lineTo(...s.map(k / (N - 1), piece.radius[k], side))
+          g.closePath()
+          g.fillStyle = '#f6552173'
+          g.fill()
+        }
+        g.beginPath()
+        for (let k = lo; k <= hi; k++) g.lineTo(...pts[k])
+        g.setLineDash(state ? [] : [5, 5])
+        g.strokeStyle = ['#23322994', '#05392eb8', '#7a2a0dcc'][state]
+        g.lineWidth = state ? 4.1 : 3.6
+        g.stroke()
+        g.strokeStyle = ['#fffbeb', '#5bffda', '#ff884b'][state]
+        g.lineWidth = state ? 2.4 : 1.85
+        g.stroke()
+        first = last + 1
+      }
+    }
+    g.setLineDash([])
+    if (score.cut > 0.007) {
+      const flags = zones(piece, plan)
+      const x = Math.min(s.w - 13, Math.max(s.map(0, R)[0], s.map(1, R)[0]) + 14)
+      for (let i = 0; i < 8; i++) {
+        const mark = flags[i],
+          y = s.map((i + 0.5) / 8)[1]
+        g.save()
+        g.translate(x, y)
+        g.rotate(Math.PI / 4)
+        const d = mark ? 8 : 5
+        g.fillStyle = mark === 1 ? '#ffdf75' : mark === -1 ? '#ff7344' : '#47352380'
+        g.strokeStyle = mark ? '#61341fc4' : '#fff1cdbb'
+        g.lineWidth = 1.5
+        g.fillRect(-d / 2, -d / 2, d, d)
+        g.strokeRect(-d / 2, -d / 2, d, d)
+        if (mark === 1) {
+          g.fillStyle = '#fffee4'
+          g.fillRect(-2, -2, 4, 4)
+        }
+        g.restore()
+      }
     }
   }
   g.setLineDash([])
   for (let j = 0; j < plan.rings.length; j++) {
-    if (score.bands[j] > 0.72) continue
+    if (score.bands[j] >= 0.72) continue
     const [t, color] = plan.rings[j],
       r = piece.radius[Math.round(t * (N - 1))]
     for (let z of [-1, 1]) {

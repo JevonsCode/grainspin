@@ -1,0 +1,586 @@
+@font-face {
+  font-family: 'Grain Serif';
+  font-weight: 200 900;
+  src: url('art/font/grain-serif.woff2') format('woff2');
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Grain Sans';
+  font-weight: 100 900;
+  src: url('art/font/grain-sans.woff2') format('woff2');
+  font-display: swap;
+}
+:root {
+  --serif: 'Grain Serif', 'Songti SC', serif;
+  --sans: 'Grain Sans', 'PingFang SC', sans-serif;
+  font: 460 15px/1.55 var(--sans);
+}
+body button {
+  font-family: var(--sans);
+  font-weight: 590;
+}
+#app .brand strong {
+  font: 795 1.58em/1.15 var(--serif);
+  letter-spacing: 0.13em;
+}
+#app .brand small {
+  font: 650 0.52em/1 var(--sans);
+  letter-spacing: 0.29em;
+  margin-top: 0.54em;
+}
+#app #status b,
+#app #brief .goal strong,
+#app #tools button,
+#app #finish,
+#pop h2,
+#pop .grid button,
+#pop .remakes b {
+  font-family: var(--serif);
+  font-weight: 760;
+}
+#app #tools button {
+  letter-spacing: 0.055em;
+}
+#status span,
+.track b {
+  font-family: var(--sans);
+  font-weight: 690;
+  font-variant-numeric: tabular-nums;
+}
+#app .track em {
+  transition: none;
+}
+#pop h2 {
+  letter-spacing: 0.09em;
+}
+#pop b,
+#pop small,
+#peek span,
+#notify {
+  font-family: var(--sans);
+}
+#pop .ribbon,
+#pop .rank {
+  font-weight: 620;
+  color: #845120;
+  font-size: 14px;
+  letter-spacing: 0.04em;
+  margin: 0.66em 0;
+  text-align: center;
+}
+#pop .remakes {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  margin-block: 18px;
+}
+.remakes button {
+  flex: 1;
+  flex-direction: column;
+  border: 1px solid #c7a46d;
+  background: #f9eacf;
+  padding: 13px 4px;
+  border-radius: 16px;
+}
+.remakes button:hover {
+  background: #f5d599;
+}
+.remakes b {
+  font-size: 15px;
+}
+#sight {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 3;
+}
+#sight[hidden] {
+  display: none;
+}
+#thread,
+#hold {
+  stroke: #fff8df;
+  stroke-width: 1.8;
+  fill: none;
+  stroke-linecap: round;
+  stroke-dasharray: 3 5;
+  filter: drop-shadow(0px 1px 2px #402d1c);
+}
+#contact {
+  fill: #1d281e4d;
+  stroke-width: 2.5;
+  filter: drop-shadow(0 1px 2px #3b230a);
+}
+#probe,
+#grade {
+  pointer-events: none;
+  position: absolute;
+  font: 680 13px/1.3 var(--sans);
+  z-index: 3;
+  border-radius: 9px;
+  white-space: nowrap;
+  translate: -50% -50%;
+  padding: 6px 11px;
+  color: var(--cream);
+  background: #0c342ef2;
+  box-shadow: 0 3px 10px #1b201329;
+  border: 1px solid #ebd19275;
+}
+#probe:empty {
+  display: none;
+}
+#probe.mix::before {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  content: '';
+  background: var(--chip);
+  border: 1px solid #fff8d2;
+  margin-right: 6px;
+  border-radius: 50%;
+  vertical-align: -0.17em;
+}
+#probe[data-warn='true'] {
+  background: #441e14;
+}
+#grade {
+  top: calc(var(--top) + 14%);
+  left: 50%;
+  color: #ffe1a9;
+  background: #292017bd;
+  letter-spacing: 0.04em;
+}
+#grade[data-level='1'],
+#grade[data-level='2'],
+#grade[data-level='3'],
+body.damaged #finish {
+  background: linear-gradient(150deg, #ac492e, #812b21);
+  color: #fff1d7;
+}
+
+#app #notify {
+  pointer-events: none;
+  bottom: auto;
+  height: fit-content;
+  z-index: 4;
+  top: calc(14% + 22px);
+  font: 660 14px/1.5 var(--sans);
+  background: #202e28ef;
+}
+#app #peek {
+  pointer-events: none;
+}
+#fold,
+#collapse {
+  display: none;
+  position: absolute;
+  border-radius: 40px;
+  top: calc(var(--top) + 18px);
+  left: var(--pad);
+  padding: 0 12px;
+  height: 40px;
+  color: #fff1d2;
+  font-size: 13px;
+  border: 1px solid #ffebc385;
+  background: #202a24bd;
+  box-shadow: 0 3px 14px #46210833;
+}
+#fold {
+  width: 42px;
+  padding: 0;
+}
+.focused #fold,
+.started:not(.focused) #collapse {
+  display: flex;
+}
+#collapse {
+  top: calc(var(--top) + 102px);
+}
+#app header,
+#app #status,
+#app #room,
+#app #tools,
+#app #edit,
+#app #brief,
+#app #drive,
+#app #swatches,
+#app #peek,
+#fold,
+#grade {
+  transition:
+    opacity 0.22s,
+    visibility 0.22s;
+}
+.focused #app header,
+.focused #app #status,
+.focused #app #room,
+.turning #app :is(#brief, #edit, #peek, #drive, #fold, #swatches, #tools, #grade),
+.turning #app #notify {
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition-duration: 0.09s;
+}
+.focused #app header button,
+.turning #app #brief button {
+  pointer-events: none;
+}
+.focused #app #drive {
+  left: auto;
+  right: var(--pad);
+  top: auto;
+  bottom: calc(4dvh + var(--bt));
+}
+.focused #app #drive button {
+  background: #143e35d9;
+  min-width: 84px;
+}
+body:not(.canFinish) #finish {
+  display: none;
+}
+body:not(.viewer):not(.started) #grade {
+  display: none;
+}
+#app #tools {
+  background: linear-gradient(120deg, #fffae9f7, #f9e3bbee);
+  border: 1px solid #fff2ce;
+  box-shadow:
+    inset 0 -3px 0 #b2916355,
+    0 5px 0 #4d321769,
+    0 12px 32px #3216004f;
+}
+#app #tools button.on {
+  background: linear-gradient(160deg, #198170, #104942);
+  box-shadow:
+    inset 0 1px 0 #ccf8eb8c,
+    0 2px 6px #17342c44;
+  color: #ffefbd;
+}
+#app #tools button.on svg {
+  filter: drop-shadow(0 2px 2px #34230966);
+  scale: 1.1;
+}
+#tools button.suggest:after {
+  animation: gleam 1.6s infinite;
+}
+@keyframes gleam {
+  50% {
+    box-shadow: 0 0 0 4px #ffab4350;
+  }
+}
+#app #peek span {
+  font-weight: 550;
+  letter-spacing: 0.04em;
+}
+#app #brief #finish.ready {
+  font-size: 15px;
+  letter-spacing: 0.06em;
+}
+@media (max-aspect-ratio: 11/10), (max-width: 670px) and (min-height: 570px) {
+  :root {
+    --dock: calc(var(--bt) + clamp(74px, 11.8dvh, 112px));
+  }
+  #app #tools {
+    bottom: calc(var(--bt) + max(9px, 1.8dvh));
+  }
+  #app #edit,
+  #app #room {
+    bottom: var(--dock);
+  }
+  #app #peek {
+    bottom: calc(var(--dock) + 45px);
+  }
+  #app #peek span {
+    font-size: clamp(11px, 3.5vw, 14px);
+    padding: 8px 15px;
+  }
+  #app #status {
+    top: calc(var(--top) + max(62px, 8.5dvh));
+  }
+  #app #status b {
+    font-size: clamp(14px, 4.2vw, 18px);
+  }
+  body:not(.focused) #app #drive {
+    top: calc(var(--top) + max(62px, 8.5dvh));
+    left: auto;
+    right: var(--pad);
+    width: 72px;
+  }
+  #app #drive button {
+    font-size: 12px;
+  }
+  body:not(.focused):not(.viewer) #brief {
+    display: none;
+  }
+  body.viewer #app #brief {
+    top: calc(var(--top) + max(62px, 8.5dvh));
+  }
+  body.viewer #app .metrics {
+    display: none;
+  }
+  .focused #app #drive {
+    bottom: var(--dock);
+    width: 76px;
+  }
+  .focused #app #drive button {
+    min-width: 76px;
+    height: 35px;
+  }
+  .started:not(.focused) #app #collapse {
+    display: flex;
+    top: calc(var(--top) + max(106px, 14dvh));
+    height: 30px;
+  }
+  .focused #app #brief {
+    right: auto;
+    left: 50%;
+    translate: -50% 0;
+    top: auto;
+    bottom: calc(var(--dock) + 42px);
+    align-items: center;
+  }
+  .focused #app .metrics {
+    background: #193831ea;
+    margin: 0;
+    padding: 8px 14px;
+    border: 1px solid #ffe19375;
+    box-shadow: 0 2px 8px #221a0d45;
+  }
+  .focused #app .track,
+  .focused #app .track b {
+    color: #fff6d4;
+  }
+  .focused #app .track i {
+    background: #fffae339;
+    width: clamp(30px, 12vw, 64px);
+  }
+  .focused #app .track em {
+    background: linear-gradient(90deg, #6ad5be, #ffd373);
+  }
+  .focused #app #grade {
+    top: auto;
+    left: 50%;
+    bottom: calc(var(--dock) + 81px);
+    translate: -50% 0;
+    border-radius: 15px;
+    font-size: 12px;
+    line-height: 1.2;
+    padding: 5px 10px;
+  }
+  .focused #app #peek {
+    bottom: calc(var(--dock) + 81px);
+  }
+  .focused #app #grade:not([hidden]) {
+    display: block;
+    background-color: #16352e;
+  }
+  .focused.choosing #app #grade {
+    bottom: calc(var(--dock) + 90px);
+  }
+  .focused #app:has(#grade:not([hidden])) #peek {
+    display: none;
+  }
+
+  .focused.canFinish #app #peek,
+  .focused.choosing #app #peek {
+    visibility: hidden;
+  }
+  .focused #app #bands {
+    display: none;
+  }
+
+  .focused.choosing #app #brief {
+    bottom: calc(var(--dock) + 42px);
+  }
+  .focused #app #fold {
+    top: calc(var(--top) + 14px);
+    left: var(--pad);
+  }
+  .focused #app #brief {
+    translate: none;
+    left: 0;
+    right: 0;
+    width: 100%;
+  }
+
+  .focused #app #brief #finish {
+    position: fixed;
+    right: var(--pad);
+    top: calc(var(--top) + 16px);
+    bottom: auto;
+    width: auto;
+    white-space: nowrap;
+    z-index: 4;
+    box-shadow: 0 3px 9px #34220b50;
+  }
+  .focused #app #brief,
+  .focused #app .metrics {
+    pointer-events: none;
+  }
+  .focused #app #brief button {
+    pointer-events: auto;
+  }
+  .turning.focused #app #brief button {
+    pointer-events: none;
+  }
+  .choosing #app #swatches {
+    bottom: var(--dock);
+    padding: 5px 8px;
+  }
+  .choosing.focused #app :is(#edit, #drive),
+  .choosing:not(.started) #app :is(#edit, #room),
+  .choosing.started:not(.focused) #app #swatches {
+    display: none;
+  }
+  .choosing.focused #app #brief {
+    bottom: calc(var(--dock) + 50px);
+  }
+  #app #swatches.finishes button {
+    font-size: clamp(11px, 3.25vw, 14px);
+    padding-inline: 0.72em;
+  }
+  #app #edit button,
+  #app #room button {
+    font-size: 12px;
+  }
+  #app #notify {
+    top: calc(var(--top) + max(60px, 8dvh));
+    font-size: clamp(11px, 3.5vw, 14px);
+  }
+  .started:not(.focused) #app #grade {
+    display: none;
+  }
+}
+@media (max-aspect-ratio: 11/10) and (max-height: 700px) {
+  #app #tools button {
+    height: 44px;
+  }
+  #app #tools button svg {
+    height: 25px;
+  }
+  #app #tools {
+    padding: 4px;
+  }
+  :root {
+    --dock: calc(var(--bt) + 71px);
+  }
+  #app #peek span {
+    padding: 6px 12px;
+  }
+  .focused #app #brief {
+    bottom: calc(var(--dock) + 37px);
+  }
+}
+@media (max-height: 620px) and (min-aspect-ratio: 11/10) {
+  #app #grade {
+    display: none;
+  }
+  #app #collapse {
+    left: 24%;
+    top: 6px;
+    font-size: 12px;
+    height: 30px;
+  }
+  .focused #app #drive {
+    left: var(--pad);
+    right: auto;
+    bottom: calc(var(--bt) + 56px);
+  }
+  #app #fold {
+    top: 8px;
+    height: 34px;
+    width: 34px;
+  }
+  .focused #app #brief {
+    top: 44%;
+  }
+  #app #brief small {
+    white-space: nowrap;
+    letter-spacing: 0;
+    font-size: 10px;
+  }
+  #app #brief #finish.ready {
+    font-size: 13px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #app * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+.stamps {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  margin-bottom: 16px;
+}
+.stamps span {
+  font: 780 clamp(11px, 3.2vw, 14px)/1.4 var(--serif);
+  padding: 5px 6px;
+  border: 1px solid #877c6666;
+  border-radius: 5px;
+  color: #877c66;
+}
+.stamps .ink {
+  color: #aa4127;
+  border: 3px double currentColor;
+  padding: 3px 4px;
+  rotate: -3deg;
+}
+#notify {
+  max-width: 95vw;
+  width:max-content;
+  text-wrap: balance;
+  white-space: normal;
+}
+.started:not(.focused) #app #grade {
+  display: none;
+}
+@media (min-aspect-ratio: 11/10) {
+  .focused #app #grade {
+    top: calc(var(--top) + 38px);
+    left: calc(var(--pad) + 50px);
+    translate: 0 -50%;
+  }
+  .focused #app #notify {
+    top: calc(var(--top) + 22px);
+  }
+  .started:not(.focused) #app #collapse {
+    top: auto;
+    bottom: calc(var(--bt) + 4dvh);
+    left: 50%;
+    translate: -50% 0;
+  }
+  .started:not(.focused) #app #peek {
+    visibility: hidden;
+  }
+}
+@media (max-height: 485px) {
+  #pop:has(.remakes) {
+    padding: 14px 19px;
+  }
+  #pop:has(.remakes) h2 {
+    font-size: 20px;
+    margin: 0;
+  }
+  #pop:has(.remakes) p {
+    font-size: 13px;
+    margin: 6px 0;
+    line-height: 1.45;
+  }
+  #pop .remakes,
+  #pop:has(.remakes) .row {
+    margin: 8px auto 0;
+  }
+  #pop .remakes button {
+    padding: 5px 8px;
+    flex-direction: row;
+  }
+  #pop .remakes button svg {
+    height: min(74px, 19dvh) !important;
+    width: 42px !important;
+  }
+}

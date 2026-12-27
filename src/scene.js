@@ -320,11 +320,11 @@ export class Studio {
       small = w < 720,
       portrait = w / h < 0.89,
       wide = h < 550 && w >= 650
-    const vh = portrait ? Math.max(7.42, 3.68 / this.cam.aspect) : wide ? 6.28 : 6.68
+    const vh = portrait ? Math.max(7.5, 3.68 / this.cam.aspect, this.piece.height * 2.32) : wide ? 6.28 : 6.68
     const distance = (0.5 * vh) / Math.tan((this.cam.fov * pi) / 360) / this.zoom
     const a = this.yaw,
       e = this.elev
-    const center = V(0, portrait ? -0.165 : wide ? -0.28 : -0.31, 0)
+    const center = V(0, portrait ? (this.poster ? -0.11 : -vh * 0.062) : wide ? -0.28 : -0.31, 0)
     this.cam.position.setFromSphericalCoords(distance, pi / 2 - e, a).add(center)
     this.cam.lookAt(center)
     this.cam.updateMatrixWorld()
@@ -358,8 +358,8 @@ export class Studio {
     const b = this.brushes[i]
     b.position.copy(this.place(t, r, side, 0.055))
     b.rotation.order = 'YXZ'
-    b.rotation.set(0.14, this.yaw + (side === 1 ? -0.39 : pi + 0.39), -0.38)
-    b.scale.setScalar(this.w / this.h < 0.89 ? 0.73 : 0.84)
+    b.rotation.set(0.14, this.yaw + (side === 1 ? -0.54 : pi + 0.54), this.touching ? 0.26 : -0.38)
+    b.scale.setScalar(this.w / this.h < 0.89 ? 0.64 : 0.84)
   }
   hide() {
     this.brushes.forEach((m) => (m.visible = false))

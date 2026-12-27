@@ -1,23 +1,23 @@
 import * as T from 'three'
-import { N, R, woods, paints } from './forms.js'
+import { N, R, woods, glazeAt } from './forms.js'
 const S = 80,
   H = 31
 const woodV = `
 attribute float polish;
 attribute float cavity;
-attribute vec3 lacquer;
+attribute vec4 lacquer;
 varying vec3 vPos;
 varying vec3 vNormalW;
 varying vec3 vWorld;
 varying float finish;
 varying float ambient;
-varying vec3 stain;
+varying vec4 stain;
 void main(){
  vPos=position;
  vWorld=(modelMatrix*vec4(position,1.)).xyz;
  vNormalW=normalize(mat3(modelMatrix)*normal);
  finish=polish;ambient=cavity;
- stain=lacquer;
+ stain=vec4(lacquer.rgb*lacquer.a,lacquer.a);
  gl_Position=projectionMatrix*viewMatrix*vec4(vWorld,1.);
 }`
 const woodF = `
@@ -33,7 +33,7 @@ varying vec3 vNormalW;
 varying vec3 vWorld;
 varying float finish;
 varying float ambient;
-varying vec3 stain;
+varying vec4 stain;
 float n(vec2 p){return texture2D(speck,p).x-.5;}
 void main(){
  vec3 p=vPos;
@@ -49,9 +49,8 @@ void main(){
  float saw=.5+.5*cos(y*439.+flecks*.25);
  float mixv=clamp(.16+smoothstep(.56,.99,rings)*.17+.18*sin(growth*.82)+flecks*.21+micro*.1+(1.-finish)*(.08*saw+.07),.02,.87);
  vec3 pigment=mix(sap,bark,mixv);
- vec3 ink=max(stain,vec3(.0));
- float cover=clamp(length(ink)*4.,0.,1.);
- pigment=mix(pigment,ink*(1.13-.75*mixv),.84*cover);
+ // Interpolate premultiplied optical coverage across soft stain edges.
+ pigment=pigment*(1.-stain.a)+stain.rgb*(1.13-.75*mixv);
  pigment=mix(pigment,sqrt(pigment)*.67+.24*pigment,(1.-finish)*.54);
  vec3 N=normalize(vNormalW);
  vec3 V=normalize(cameraPosition-vWorld);
@@ -102,7 +101,6 @@ function noise() {
   t.needsUpdate = true
   return t
 }
-const pigments = paints.map(([n, c], i) => new T.Color(i ? c : 0))
 export class Spindle {
   constructor() {
     const g = (this.geometry = new T.BufferGeometry()),
@@ -113,7 +111,7 @@ export class Spindle {
       ['normal', 3],
       ['polish', 1],
       ['cavity', 1],
-      ['lacquer', 3],
+      ['lacquer', 4],
     ])
       g.setAttribute(k, new T.BufferAttribute(new Float32Array(size * l), l).setUsage(T.DynamicDrawUsage))
     for (let i = 0; i < N + H + 1; i++)
@@ -145,7 +143,7 @@ export class Spindle {
     this.mesh.castShadow = true
   }
   update(piece) {
-    const { wood, height, radius, sand, dye } = piece
+    const { wood, height, radius, sand } = piece
     const { position, normal, polish, lacquer, cavity } = this.geometry.attributes
     const m = this.material.uniforms,
       w = woods[wood]
@@ -191,7 +189,7 @@ export class Spindle {
       let nx = e ? 0 : 1 / Math.sqrt(1 + slope * slope),
         ny = e ? (i < 0 ? -1 : 1) : -slope * nx
       if (i >= N && section.length) [r, y, nx, ny, shade] = section[i - N]
-      const ink = pigments[dye[row]]
+      const { linear: ink, coverage } = glazeAt(piece, row)
       for (let j = 0; j < S; j++) {
         let k = (i + 1) * S + j,
           v = this.vec[j]
@@ -199,7 +197,7 @@ export class Spindle {
         normal.setXYZ(k, nx * v[0], ny, nx * v[1])
         cavity.setX(k, shade)
         polish.setX(k, sand[row])
-        lacquer.setXYZ(k, ink.r, ink.g, ink.b)
+        lacquer.setXYZW(k, ink[0], ink[1], ink[2], coverage)
       }
     }
     for (const a of [position, normal, polish, lacquer, cavity]) a.needsUpdate = true

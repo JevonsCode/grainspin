@@ -1,3 +1,4 @@
+import { abc, recipeAt, nextRecipe, createMixer, encodeUndercoats, decodeUndercoats } from './glaze.js'
 export const N = 169,
   R = 1.17
 export const woods = [
@@ -19,6 +20,9 @@ export const paints = [
   ['青梅', '#789b48'],
   ['绛紫', '#914674'],
 ]
+const mixGlaze = createMixer(paints)
+export const glazeAt = (piece, i) => mixGlaze(recipeAt(piece, i))
+export const previewGlaze = (piece, i, color) => mixGlaze(nextRecipe(recipeAt(piece, i), color))
 export const rooms = ['海风工坊', '枫林小屋', '雪夜工坊']
 const list = [
   ['海盐花器', 0, 3.36, [0.66, 0.81, 0.92, 0.97, 0.93, 0.81, 0.61, 0.51, 0.51, 0.59]],
@@ -274,22 +278,44 @@ export function blank(plan) {
     radius,
     sand: Array(N).fill(0),
     dye: Array(N).fill(0),
+    glaze: Array(N).fill(0),
   }
 }
 export function stats(piece, plan) {
-  let diff = 0,
-    reduction = 0,
+  // Small hand tremors count less than a sustained miss. Grade against the
+  // original radial stock so that a nearly cylindrical order still takes work.
+  const error = (e) => (e < 0.06 ? e * (0.32 + 4 * e) : e - 0.0264)
+  let excess = 0,
+    missing = 0,
+    reference = 0,
+    over = 0,
+    peak = 0,
     smooth = 0,
     cut = 0
   for (let i = 0; i < N; i++) {
-    let r = piece.radius[i],
-      t = plan.target?.[i] ?? R
-    diff += Math.abs(r - t)
-    reduction += R - t
+    const r = piece.radius[i]
+    if (plan.target) {
+      const want = plan.target[i]
+      const delta = r - want
+      if (delta > 0) {
+        excess += error(delta)
+        peak = Math.max(peak, delta)
+      } else {
+        missing += error(-delta)
+        over = Math.max(over, -delta)
+      }
+      reference += error(Math.max(0, (plan.remnant?.radius[i] ?? R) - want))
+    }
     smooth += piece.sand[i]
     cut += R - r
   }
-  let shape = clamp(1 - diff / Math.max(reduction, 1))
+  // A single deep groove should not disappear into a mean over 169 samples.
+  // Only material already gone contributes to a permanent failure.
+  reference = Math.max(reference, 1)
+  const damage = missing / reference + 0.72 * Math.max(0, over - 0.04)
+  const shape = plan.target ? clamp(1 - damage - excess / reference) : 0
+  const severity =
+    over >= 0.285 - 1e-9 || 1 - damage < 0.66 ? 3 : over >= 0.16 - 1e-9 ? 2 : over >= 0.075 - 1e-9 ? 1 : 0
   const bands = plan.rings.map(([t, color]) => {
     let a = 0,
       b = 0
@@ -301,23 +327,25 @@ export function stats(piece, plan) {
     return clamp(a / b)
   })
   const ready = bands.every((v) => v >= 0.72)
-  const polish = smooth / N,
-    score = plan.target
-      ? Math.round(
-          100 *
-            (shape * 0.72 +
-              polish * 0.2 +
-              (bands.length ? bands.reduce((a, b) => a + b, 0) / bands.length : shape) * 0.08),
-        )
-      : 0
+  const polish = smooth / N
+  const detail = bands.length ? bands.reduce((a, b) => a + b, 0) / bands.length : shape
+  const points = 100 * (shape * 0.72 + polish * 0.2 + detail * 0.08)
+  const cap = [100, 90, 81, 59][severity]
+  const score = plan.target
+    ? Math.min(cap, Math.round(points), Math.max(over, peak) > 0.024 || polish < 0.995 || !ready ? 99 : 100)
+    : 0
   return {
     shape,
     polish,
     bands,
     ready,
     cut: cut / (N * R),
+    over,
+    severity,
     score,
-    done: plan.target ? shape >= 0.86 && polish >= 0.72 && ready : true,
+    done: !plan.target
+      ? cut > 0.08 || smooth > 0.01 || piece.dye.some(Boolean)
+      : severity < 3 && shape >= 0.66 && polish >= 0.68 && ready,
   }
 }
 export const tools = ['圆口刀', '平口刀', '砂纸', '染色', 'V 形刀']
@@ -328,35 +356,54 @@ export const gears = [
   ['标准', 1],
   ['快转', 1.65],
 ]
-export function carve(piece, plan, tool, t, depth, color, guard, force = 1) {
-  const blade = [0.13, 0.21, 0.32, 0.139, 0.108][tool]
-  let change = 0
+export function carve(piece, plan, tool, t, depth, color, guard = false, force = 1, seen) {
+  if (!(force > 0) || !Number.isFinite(depth)) return 0
+  const blade = [0.119, 0.21, 0.32, 0.139, 0.087][tool]
+  const cutting = isBlade(tool)
+  if (tool === 3) piece.glaze ??= piece.dye.slice()
+  // Force is integrated travel plus time at the spindle, not an event count.
+  // The cutting edge limits where the bit can reach. Feed limits how much
+  // stock can actually be removed during that part of the pass.
+  const feed = tool === 4 ? 0.038 : tool === 0 ? 0.027 : 0.016
+  const pressure = 0.83 + 0.24 * clamp((R - depth) / R)
+  const travel = (feed * pressure * force) / resistance[piece.wood]
   const center = t * (N - 1),
     span = (blade / piece.height) * (N - 1)
+  let change = 0
   for (let i = Math.max(0, Math.floor(center - span)); i <= Math.min(N - 1, Math.ceil(center + span)); i++) {
-    let d = Math.abs(i - center) / span
+    const d = Math.abs(i - center) / span
     if (d >= 1) continue
-    if (isBlade(tool)) {
-      const edge =
-        tool === 4 ? 0.29 * d : tool === 0 ? 0.2 * (1 - Math.sqrt(1 - d * d)) : 0.025 * Math.pow(d, 8)
-      const limit = guard && plan.target ? plan.target[i] : 0.115
+    if (cutting) {
+      const edge = tool === 4 ? 0.35 * d : tool === 0 ? 0.26 * d * d : 0.035 * d ** 6
+      const contact = tool === 4 ? 1 - d : tool === 0 ? 1 - d * d : 1 - d ** 6
       const old = piece.radius[i]
-      let r = Math.max(
-        depth + edge,
-        old - ((tool === 4 ? 0.033 * (1 - d) : 0.055) * force) / resistance[piece.wood],
-        limit,
-      )
+      let bite = travel * contact
+      if (guard && plan.target) {
+        // Split a stroke that crosses the line. Only its excess slows down.
+        // No hard stop, and subdividing a held stroke has the same effect.
+        const remaining = Math.max(0, old - plan.target[i])
+        if (bite > remaining) bite = remaining + (bite - remaining) * 0.4
+      }
+      const r = Math.max(depth + edge, old - bite, 0.115)
       if (r >= old) continue
-      if (guard) piece.assisted = true
+      if (guard && plan.target && r > Math.max(depth + edge, old - travel * contact, 0.115) + 1e-9)
+        piece.assisted = true
       piece.radius[i] = r
       piece.sand[i] = 0
       piece.dye[i] = 0
+      if (piece.glaze) piece.glaze[i] = 0
       change += old - r
     } else if (tool === 2) {
-      const next = clamp(piece.sand[i] + 0.135 * force * (1 - d * d))
+      const next = clamp(piece.sand[i] + 0.015 * piece.height * force * (1 - d * d))
       change += next - piece.sand[i]
       piece.sand[i] = next
-    } else if (piece.dye[i] !== color) {
+    } else {
+      if (seen?.[i]) continue
+      if (seen) seen[i] = 1
+      const old = recipeAt(piece, i)
+      const next = nextRecipe(old, color)
+      if (next === old) continue
+      piece.glaze[i] = next
       piece.dye[i] = color
       change += 1
     }
@@ -364,8 +411,8 @@ export function carve(piece, plan, tool, t, depth, color, guard, force = 1) {
   return change
 }
 // 85 radius & finish samples fit even in dense mobile QR codes, independent of local storage.
-const abc = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-_'
 export function encode(piece) {
+  const history = []
   let s =
     abc[piece.wood + (piece.open ? 8 : 0) + (piece.coat ?? 0) * 16] +
     abc[piece.room] +
@@ -373,13 +420,14 @@ export function encode(piece) {
   for (let i = 0; i < N; i += 2) {
     const r = Math.round(piece.radius[i] * 1000),
       b = Math.round(piece.sand[i] * 7) * 8 + piece.dye[i]
+    history.push(recipeAt(piece, i) >> 3)
     s += abc[r >> 6] + abc[r % 64] + abc[b]
   }
-  return s
+  return s + encodeUndercoats(history)
 }
 export function decode(s) {
-  if (!/^[\w-]{258}$/.test(s)) return
-  const ns = [...s].map((x) => abc.indexOf(x)),
+  if (typeof s !== 'string' || !/^[\w-]{258}(?:L[\w-]{6,126}|P[\w-]{128})?$/.test(s)) return
+  const ns = [...s.slice(0, 258)].map((x) => abc.indexOf(x)),
     [info, room, h] = ns,
     wood = info & 7,
     coat = info >> 4,
@@ -395,10 +443,13 @@ export function decode(s) {
     ss.push((ns[i + 2] >> 3) / 7)
     ds.push(ns[i + 2] % 8)
   }
+  const recipes = decodeUndercoats(s.slice(258), ds)
+  if (!recipes) return
   return {
     wood,
     coat,
     open,
+    glaze: Array.from({ length: N }, (_, i) => recipes[Math.round(i / 2)]),
     room,
     height: 2 + h / 25,
     radius: profile(rs, N, false),
@@ -424,3 +475,22 @@ export function accents(p) {
   }
   return keep.sort((a, b) => a[0] - b[0])
 }
+export function zones(piece, plan) {
+  if (!plan.target) return []
+  const bands = []
+  for (let i = 0; i < 8; i++) {
+    let sum = 0,
+      len = 0,
+      over = 0
+    for (let k = Math.floor((i * N) / 8); k < Math.floor(((i + 1) * N) / 8); k++) {
+      const diff = piece.radius[k] - plan.target[k]
+      sum += Math.abs(diff)
+      len++
+      over = Math.max(over, -diff)
+    }
+    bands.push(over >= 0.075 ? -1 : sum / len < 0.055 ? 1 : 0)
+  }
+  return bands
+}
+
+export const steady = (piece, plan) => zones(piece, plan).filter((x) => x === 1).length
