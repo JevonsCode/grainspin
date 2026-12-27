@@ -1124,7 +1124,12 @@ function init() {
     requestAnimationFrame(tick)
   } catch (err) {
     console.error(err)
-    $('#wait b').textContent = '请开启硬件加速，使用支持 WebGL 2 的浏览器重试'
+    const hint = $('#wait b')
+    hint.textContent = /WebGL/i.test(err.message) ? '请开启硬件加速，使用支持 WebGL 2 的浏览器重试' : '工坊启动遇到了问题，请重新加载'
+    if(new URLSearchParams(location.search).has('diagnose')){
+      hint.style.cssText='font:14px/1.5 sans-serif;white-space:pre-wrap;overflow-wrap:anywhere;max-width:75vw;letter-spacing:0'
+      hint.textContent='v3 '+String(err.stack||err.message).split('\n').slice(0,5).join('\n')
+    }
   }
 }
 setTimeout(init, 180)
