@@ -43,7 +43,7 @@ export function svgForm(item, w = 47, h = 64) {
         '" width="' +
         2 * a +
         '" height="4" fill="' +
-        glazeAt(item, i).hex +
+        paints[c][1] +
         '"/>'
     }
   if (item.dye)
@@ -58,7 +58,7 @@ export function svgForm(item, w = 47, h = 64) {
           '" width="' +
           36 * r[i] +
           '" height="1.6" fill="' +
-          paints[c][1] +
+          glazeAt(item, i).hex +
           '"/>'
     }
   const wood = woods[item.wood],
