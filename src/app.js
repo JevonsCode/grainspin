@@ -168,7 +168,7 @@ function paintUI() {
                     : tool === 4
                       ? '轻点刻槽，停太久会削穿'
                       : '沿虚线慢慢削，贴线就收刀'
-  if (!viewer && score.cut < 0.007 && touch) hint = '刀尖在手指上方，沿虚线走刀'
+  if (!viewer && score.cut < 0.007 && touch) hint = '刀尖在指尖上方，走刀时另一指可调速'
   if (!viewer && !failed && tool === 3 && (!plan.target || j < 0))
     hint = color ? paints[color][0] + ' · 抬手再刷可叠色' : '刷过色带，还原木纹'
   const peek = $('#peek span')
@@ -180,6 +180,7 @@ function paintUI() {
 function controlDrive() {
   const [label, ratio] = gears[store.gear]
   s.drive = ratio
+  $('#rpm').hidden = true
   $('#drive').hidden = viewer
   $('#drive').innerHTML = b('drive', label === '标准' ? '常速' : label, '', 'drive')
 }
@@ -356,6 +357,7 @@ function stamp(c, initial = false) {
 }
 function finishPass(cancel = false) {
   if (!drag) return
+  if (drag.throttle) controlDrive()
   const oldSeverity = drag.severity || 0
   const beforeNear = drag.near || 0
   if (drag.before && drag.change) {
@@ -418,13 +420,20 @@ canvas.addEventListener(
   { passive: false },
 )
 canvas.onpointerdown = (e) => {
-  if (!s || pop.open || e.button > 2) return
+  if (!s || pop.open || e.button > 2 || fingers.size >= 2) return
   const id = e.pointerId,
     x = e.clientX,
     y = e.clientY
   canvas.setPointerCapture(id)
   fingers.set(id, [x, y])
   if (fingers.size === 2) {
+    // An established cut owns the tool. A second thumb acts as a pedal;
+    // two fingers landing together still zoom and roll back the initial nick.
+    if (drag?.before && (performance.now() - drag.started > 165 || drag.traveled)) {
+      drag.throttle = { id, y }
+      throttle(y)
+      return
+    }
     finishPass(true)
     drag = { pinch: true, gap: span(), zoom: s.zoom }
     return
@@ -447,6 +456,7 @@ canvas.onpointerdown = (e) => {
       y,
       side: c.side,
       lift: offset,
+      started: performance.now(),
       tick: performance.now(),
       last: c,
       before: copy(piece),
@@ -464,11 +474,21 @@ canvas.onpointerdown = (e) => {
     canvas.style.cursor = 'grabbing'
   }
 }
+function throttle(y) {
+  const factor = clamp(0.45 + (drag.throttle.y - y) / 110, 0.08, 1.65)
+  s.drive = factor
+  $('#rpm').hidden = false
+  $('#rpm').textContent = '转速 ' + Math.round(factor * 100) + '%'
+}
 canvas.onpointermove = (e) => {
   const x = e.clientX,
     y = e.clientY
   if (!s) return
   if (fingers.has(e.pointerId)) fingers.set(e.pointerId, [x, y])
+  if (drag?.throttle?.id === e.pointerId) {
+    throttle(y)
+    return
+  }
   if (drag?.pinch) {
     if (fingers.size === 2) {
       s.zoom = clamp((drag.zoom * span()) / Math.max(1, drag.gap), 0.76, 1.4)
@@ -480,6 +500,7 @@ canvas.onpointermove = (e) => {
   if (drag && drag.id !== e.pointerId) return
   const c = s.contact(x, y - (drag?.lift || 0))
   if (drag?.before) {
+    if (Math.hypot(drag.x - x, drag.y - y) > 2) drag.traveled = true
     drag.x = x
     drag.y = y
     stamp(c)
@@ -501,8 +522,14 @@ canvas.onpointerup =
   canvas.onpointercancel =
   canvas.onlostpointercapture =
     (e) => {
-      if (fingers.delete(e.pointerId) && (drag?.id === e.pointerId || drag?.pinch))
+      if (!fingers.delete(e.pointerId)) return
+      if (drag?.throttle?.id === e.pointerId) {
+        drag.throttle = null
+        controlDrive()
+      } else if (drag?.id === e.pointerId || drag?.pinch) {
         finishPass(e.type === 'pointercancel')
+        fingers.clear()
+      }
     }
 canvas.onwheel = (e) => {
   if (!s) return
@@ -917,7 +944,7 @@ document.addEventListener('click', async (e) => {
     case 'help':
       dialog(
         '车木小笺',
-        '<p>手机上，刀尖在指腹上方。先从木料外缘靠近，沿虚线走刀。鼠标直接指向切点。拖动空白处转动视角，双指或滚轮缩放。</p><p><b>留一点余量。</b>平刀开坯，圆刀修弯，V 形刀刻槽。停着也会进刀，青色代表贴线，橙色代表削深。缓力可减慢过切，不能替你停刀。</p><p>塑形至少 66%，磨光至少 68%，按图补齐色带就能交付。右侧八枚菱形会逐段点亮，金色表示这段已经贴线。严重削坏可以撤销、改作或重来。按缺口位置改做四种小物，集齐四枚惜木印。</p><p>手艺分 93 得两星，98 得三星。关闭缓力完成可得徒手印。</p><p>同色再刷会加深，换色可叠染。抬手换一笔，保留最近四层。点色板首格擦掉颜料。首件解锁描金。开工后点左上角菜单找回委托和分享。键盘 1–5 换工具，Z 撤销。</p>' +
+        '<p>手机上，刀尖在指腹上方。先从木料外缘靠近，沿虚线走刀。鼠标直接指向切点。走刀时按下另一指减速，上滑加快、下滑放慢，松开恢复。拖动空白处转动视角，双指同时落下或滚轮缩放。</p><p><b>留一点余量。</b>平刀开坯，圆刀修弯，V 形刀刻槽。停着也会进刀，青色代表贴线，橙色代表削深。缓力可减慢过切，不能替你停刀。</p><p>塑形至少 66%，磨光至少 68%，按图补齐色带就能交付。右侧八枚菱形会逐段点亮，金色表示这段已经贴线。严重削坏可以撤销、改作或重来。按缺口位置改做四种小物，集齐四枚惜木印。</p><p>手艺分 93 得两星，98 得三星。关闭缓力完成可得徒手印。</p><p>同色再刷会加深，换色可叠染。抬手换一笔，保留最近四层。点色板首格擦掉颜料。首件解锁描金。开工后点左上角菜单找回委托和分享。键盘 1–5 换工具，Z 撤销。</p>' +
           row(b('close', '去试试', 'primary') + b('plans', '看委托')),
       )
       break

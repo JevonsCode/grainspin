@@ -584,3 +584,17 @@ body:not(.viewer):not(.started) #grade {
     width: 42px !important;
   }
 }
+#rpm {
+  position: absolute;
+  top: calc(env(safe-area-inset-top) + 5%);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 12;
+  padding: 6px 14px;
+  border-radius: 22px;
+  color: #fff8e2;
+  background: #163f38ed;
+  font: 700 14px system-ui;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
