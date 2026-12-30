@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="portal:cover" content="1">
+  <meta name="portal:title" content="木旋社">
+  <meta name="portal:tag" content="PLAY">
+  <meta name="portal:accent" content="#147962">
+  <meta name="portal:zh" content="轻轻下刀，旋木成器">
+  <meta name="portal:en" content="Turn wood into art">
+  <title>木旋社 · Grainspin</title>
+  <style>
+    html,body,canvas{display:block;width:100%;height:100%;margin:0;overflow:hidden;background:#b6d7c6}
+    canvas{touch-action:pan-y pinch-zoom}
+  </style>
+</head>
+<body>
+<canvas aria-hidden="true"></canvas>
+<script>
+(() => {
+  'use strict';
+  const canvas=document.querySelector('canvas'), c=canvas.getContext('2d',{alpha:false});
+  const reduce=matchMedia('(prefers-reduced-motion: reduce)');
+  const {PI,sin,cos,exp}=Math, tau=2*PI;
+  const clamp=(x,a,b)=>Math.max(a,Math.min(x,b));
+  const mix=(x,y,k)=>x+(y-x)*k;
+  let seed=12;
+  const random=()=>((seed=seed*16807%2147483647)/2147483647);
+  let W,H,scale,background,now=0,last=0,release=0,autoY=86;
+  const fingers=new Map(), shavings=[];
+  let hover=null;
+  const top=20, base=145;
+  const cuts=new Float32Array(base+1), widths=new Float32Array(base+1);
+  function gradient(ctx,x,y,u,v,...colors) {
+    const g=ctx.createLinearGradient(x,y,u,v);
+    colors.forEach((col,i)=>g.addColorStop(i/(colors.length-1),col));
+    return g;
+  }
+  const xg=(x,w,...cols)=>gradient(c,x,0,x+w,0,...cols);
+  const yg=(y,h,...cols)=>gradient(c,0,y,0,y+h,...cols);
+  function box(ctx,x,y,w,h,r,fill){
+    ctx.fillStyle=fill;ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill();
+  }
+  function oval(ctx,x,y,w,h,fill,angle=0){
+    ctx.fillStyle=fill;ctx.beginPath();ctx.ellipse(x,y,w,h,angle,0,tau);ctx.fill();
+  }
+  function path(ctx,d,fill){ctx.fillStyle=fill;ctx.fill(new Path2D(d));}
+  function line(ctx,d,col,width=1){ctx.strokeStyle=col;ctx.lineWidth=width;ctx.stroke(new Path2D(d));}
+  function glow(ctx,x,y,r,color){
+    const g=ctx.createRadialGradient(x,y,0,x,y,r);
+    g.addColorStop(0,color);g.addColorStop(1,color.slice(0,7)+'00');
+    ctx.fillStyle=g;ctx.fillRect(x-r,y-r,r*2,r*2);
+  }
+  // The window, tool racks and plants are painted once at each size.
+  function workshop(){
+    seed=96;
+    background=document.createElement('canvas');
+    const aw=background.width=canvas.width,ah=background.height=canvas.height;
+    const b=background.getContext('2d');
+    b.setTransform(scale,0,0,scale,aw/2,ah/2-scale*90);
+    const edge=W/2, jamb=Math.min(edge*.71,137);
+    b.fillStyle=gradient(b,0,0,0,120,'#75bfcf','#c7e4d6','#ffedbe','#b3e4d7');
+    b.fillRect(-edge,-H,W,H*2);
+    for(let i=0;i<16;i++){
+      const x=random()*W-edge,y=14+random()*52;
+      oval(b,x,y,8+random()*30,2+random()*3,'#fff8e560');
+    }
+    const sun=-jamb*.56;
+    oval(b,sun,36,14,14,'#fffad3');
+    glow(b,sun,36,75,'#fff1adad');
+    for(let i=0;i<2;i++){
+      b.fillStyle=i?'#75a697':'#97b9ab';b.beginPath();b.moveTo(-edge,100);
+      for(let x=-edge;x<=edge;x+=1) {
+        const y=76+i*12+9*sin(x*.049+i*2)+3*sin(x*.16)+random()*1.5;
+        b.lineTo(x,y);
+      }
+      b.lineTo(edge,110);b.lineTo(-edge,110);b.fill();
+    }
+    b.fillStyle=gradient(b,0,90,0,132,'#5cb0ac','#a0dcd2');
+    b.fillRect(-edge,91,W,40);
+    for(let i=0;i<120;i++){
+      b.fillStyle=random()>.5?'#fff6d37e':'#4d9f9855';
+      b.fillRect(random()*W-edge,92+random()*34,2+random()*16,.8);
+    }
+    for(const dir of [-1,1]){
+      b.save();b.scale(dir,1);
+      b.fillStyle='#76533b';b.fillRect(jamb,-H,edge,H*2);
+      for(let r=0;r<5;r++){
+        const y=16+r*32;
+        b.fillStyle=gradient(b,0,y,0,y+32,'#483424','#a16a3d');b.fillRect(jamb+1,y-26,edge,33);
+        for(let x=jamb+7;x<edge-3;){
+          const jarW=9+random()*7,jarH=12+random()*12;
+          box(b,x,y-jarH,jarW,jarH,2,gradient(b,x,0,x+jarW,0,'#99714c','#e5bd7b','#81583f'));
+          box(b,x+1,y-jarH,jarW-2,jarH*.2,1,'#2c463d');
+          box(b,x,y-jarH*.65,jarW,jarH*.36,1,random()>.48?'#377566':'#8f4329');
+          x+=jarW+3+random()*4;
+        }
+        box(b,jamb,y,edge,5,1,gradient(b,0,y,0,y+5,'#db9c5c','#704732'));
+      }
+      const mullion=jamb*.76;
+      box(b,mullion,-H,4,2*H,0,gradient(b,mullion,0,mullion+4,0,'#805039','#cf8952'));
+      box(b,jamb-3,-H,7,2*H,0,gradient(b,jamb-3,0,jamb+4,0,'#ffd58b','#8e5938','#502e21'));
+      b.restore();
+    }
+    box(b,-jamb,23,jamb*2,3,0,'#975b36');
+    box(b,-jamb,26,jamb*2,1,0,'#fdd897');
+    box(b,-jamb,125,jamb*2,14,0,gradient(b,0,125,0,139,'#fdc886','#b47746','#774a36'));
+    box(b,-edge,138,W,H,0,gradient(b,0,138,0,180,'#aa6a39','#e39a51','#bf743b','#764126'));
+    for(let i=0;i<45;i++){
+      b.fillStyle=random()>.55?'#6f34173b':'#fed29156';
+      b.fillRect(random()*W-edge,139+random()*42,random()*82,.5+random()*.6);
+    }
+    // A glazed pot full of broad leaves in the foreground.
+    b.save();b.translate(-jamb*.98,138);
+    for(let i=0;i<15;i++){
+      const angle=(random()-.5)*1.7,len=25+random()*49;
+      const x=sin(angle)*len,y=-cos(angle)*len;
+      line(b,'M0 1 Q'+x*.2+' '+y*.6+' '+x+' '+y,'#34583a',1.6);
+      b.save();b.translate(x,y);b.rotate(angle*1.7);
+      const color=random()>.5?'#416f42':'#748b38';
+      path(b,'M0 12 Q-15 -2 0 -21 Q16 1 0 12',gradient(b,-8,0,7,0,'#a3ae52',color,'#234837'));
+      line(b,'M0 10 L0 -15','#c5c97e8a',.7);
+      b.restore();
+    }
+    oval(b,0,15,24,3,'#572e26a0');
+    path(b,'M-19 -17 L-13 14 Q0 19 13 14 L19 -17Z',gradient(b,-19,0,19,0,'#6d351e','#e98a41','#a85028','#6a3021'));
+    box(b,-21,-19,42,6,2,gradient(b,0,-19,0,-13,'#f8bc6b','#bd5727'));
+    line(b,'M-16 -7 Q0 -2 16 -7','#ffe9b6',1.6);
+    b.restore();
+    b.save();b.translate(jamb,138);
+    oval(b,0,4,21,4,'#613e26aa');
+    path(b,'M-6 -41 L-5 -29 C-7 -21 -25 -15 -12 1 Q0 5 12 1 C25 -15 7 -21 5 -29 L6 -41Z',
+      gradient(b,-16,0,16,0,'#476355','#357061','#1b493d','#17332f'));
+    line(b,'M-15 -11 Q0 -7 15 -11 M-15 -8 Q0 -4 15 -8','#f9c565',1);
+    b.restore();
+    glow(b,sun,38,111,'#ffde84a0');
+    b.fillStyle=gradient(b,-edge,0,edge,0,'#512e1da0','#fbca6333','#f6d39626','#512d2370');
+    b.fillRect(-edge,-H,W,H*2);
+    // A limited focus plane keeps the cutting edge sharp on small cards.
+    b.resetTransform();
+    b.filter='blur('+Math.min(scale,3)+'px)';
+    b.drawImage(background,0,0);
+    b.filter='none';
+  }
+  // Seamless maple texture. The annual rings bend around the knot with each rotation.
+  function makeGrain(){
+    const map=document.createElement('canvas');
+    map.width=512;map.height=256;
+    const m=map.getContext('2d');
+    const pixels=m.createImageData(512,256);
+    for(let x=0;x<512;x++){
+      const a=tau*x/512;
+      for(let y=0;y<256;y++){
+        const u=a+.25*sin(y*.023+a*3)+.021*sin(y*.046+cos(a*6));
+        const knot=exp(-.00024*(y-141)**2)*exp(-4*(1-cos(a-1)));
+        const grain=sin(16*u+sin(4*u)+knot*16)+.5*sin(46*u+knot*30);
+        const fiber=sin(a*148+.05*y+grain*.32);
+        const shade=grain*7+fiber*3-25*Math.max(0,grain-.79)-knot*12+(random()-.5)*12;
+        const i=4*(x+512*y);
+        pixels.data[i]=233+shade*.9;pixels.data[i+1]=164+shade;pixels.data[i+2]=93+shade;
+        pixels.data[i+3]=255;
+      }
+    }
+    m.putImageData(pixels,0,0);
+    return map;
+  }
+  const grain=makeGrain(), pattern=c.createPattern(grain,'repeat');
+  function radius(y) {
+    return 17+8*exp(-((y-20)**2)/130)+24*exp(-((y-106)**2)/1140)+2*exp(-((y-143)**2)/15);
+  }
+  function spindle(){
+    oval(c,0,170,67,8,'#45231763');
+    oval(c,0,170,54,6,'#311d1b8c');
+    box(c,-43,159,86,15,5,xg(-43,86,'#1b4037','#486549','#0e3a35','#152924'));
+    oval(c,0,160,43,5,'#0e2a27');
+    box(c,-41,149,82,12,4,xg(-41,82,'#211e1c','#754220','#e4a249','#5c4026','#251810'));
+    box(c,-46,141,92,17,5,xg(-46,92,'#4d3d34','#e0c99c','#afa184','#827964','#3d342a'));
+    for(let i=0;i<28;i++){
+      const a=i*tau/28+now*3;
+      if(cos(a)>0)box(c,45*sin(a),148+cos(a)*3,1.55*cos(a),i%2?3:5,0,'#2d2a20');
+    }
+    box(c,-46,140,92,9,3,xg(-46,92,'#21382a','#3e6c52','#1f4938','#0e2c27'));
+    oval(c,0,141,46,5,'#1c2f28');
+    line(c,'M-46 144 Q0 153 46 144',xg(-46,92,'#ae672a','#ffe6a0','#f4b648','#974c15'),2);
+    for(let i=-3;i<=3;i++){
+      if(i)line(c,'M'+(i*11)+' 163 l'+(i*1.1)+' 6','#111e17',2.5);
+    }
+    oval(c,0,167,4,4,'#d79140');
+    oval(c,-1,166,2,2,'#fff2c3');
+  }
+  function vase(){
+    c.save();
+    c.beginPath();
+    c.moveTo(-widths[top],top);
+    for(let y=top+1;y<=base;y++)c.lineTo(-widths[y],y);
+    c.quadraticCurveTo(0,base+2,widths[base],base);
+    for(let y=base-1;y>=top;y--)c.lineTo(widths[y],y);
+    c.closePath();
+    c.clip();
+    pattern.setTransform(new DOMMatrix().translate(now*53,top).scale(.37,.50));
+    c.fillStyle=pattern;c.fillRect(-45,top,90,130);
+    // Hand-inlaid green and gilt bands rotate with the wood.
+    for(const y of [27,132]){
+      const width=widths[y];
+      c.lineWidth=4.2;c.strokeStyle='#155848';
+      c.beginPath();c.moveTo(-width-4,y);c.quadraticCurveTo(0,y+3,width+4,y);c.stroke();
+      for(const dy of [-3,3]){
+        line(c,'M-44 '+(y+dy)+' Q0 '+(y+dy+3)+' 44 '+(y+dy),'#ffdd7e',1.5);
+      }
+    }
+    const offset=canvas.height*.5-scale*90;
+    const snap=y=>(Math.round(y*scale+offset)-offset)/scale;
+    for(let y=top;y<=base;y++){
+      const r=widths[y],dy=widths[y]-widths[Math.max(top,y-1)];
+      const colors=['#a3441b48','#fffed682','#ffecb43d','#ae451418','#62240963','#341806a1','#fbc3704d'];
+      const g=xg(-r,r*2,...colors);
+      const start=snap(y),height=snap(y+1)-start;
+      c.fillStyle=g;c.fillRect(-r-3,start,2*r+6,height);
+      if(Math.abs(dy)>.01) {
+        c.fillStyle=dy>0?'#ffefbd':'#53210a';
+        c.globalAlpha=Math.min(.38,Math.abs(dy)*.35);c.fillRect(-r-3,start,2*r+6,height);
+        c.globalAlpha=1;
+      }
+    }
+    c.restore();
+    oval(c,0,top,widths[top],3.5,'#ffe1a2');
+    oval(c,0,top,widths[top]-3,2.6,yg(top-3,6,'#643418','#b76a2c','#df9c4a'));
+  }
+  function curl(x,y,r,angle){
+    c.save();c.translate(x,y);c.rotate(angle);c.scale(r,r);
+    path(c,'M0 0 C5 -3 6 5 0 5 C-8 5 -7 -4 0 -5 Q6 -6 9 1 L6 2 Q4 -4 0 -2 C-5 -1 -4 4 0 3 Q2 2 0 0',
+      xg(-6,15,'#a34d18','#ffe9a3','#ffbb49','#dd761d'));
+    line(c,'M-4 2 Q-5 -3 0 -4 T8 1','#fff8bd',.8);c.restore();
+  }
+  function tool(y,side,cutting){
+    const r=widths[Math.round(y)]-1;
+    c.save();c.scale(side,1);c.translate(r,y);
+    c.rotate(.44-.0024*(y-85));
+    box(c,-1,-2.5,46,5,1,yg(-2.5,5,'#fff7db','#ebe1bd','#756c5b','#34332c'));
+    path(c,'M-2 1 L-1 -3 L5 -3 L5 3 L0 3Z',yg(-3,6,'#fffcd7','#ac9f84','#786848'));
+    box(c,35,-6,10,12,1,yg(-6,12,'#876534','#fff1a3','#d29428','#7c3e16'));
+    box(c,42,-7,56,14,7,yg(-7,14,'#d47a36','#b54820','#853719','#3f1e15'));
+    box(c,38,-4,2,7,.5,'#fcd16c');
+    for(let i=0;i<3;i++)box(c,45+i*3,-7,1.4,14,.5,'#3b241c');
+    line(c,'M56 -4 H88','#ee9c48a0',.9);
+    if(cutting)glow(c,0,0,9,'#fff1aeed');
+    c.restore();
+  }
+  function cut(y,side,depth,dt){
+    const index=Math.round(y);
+    if(depth>0){
+      for(let i=Math.max(top+5,index-13);i<=Math.min(base-3,index+13);i++){
+        cuts[i]=Math.min(11,cuts[i]+depth*dt*exp(-((y-i)**2)/38));
+      }
+    }
+    if(dt>0&&shavings.length<60&&random()<(depth?1:.52)){
+      shavings.push({x:side*widths[index],y,vx:side*(6+random()*50),vy:-44-random()*65,
+        r:.28+random()*.42,a:random()*tau,spin:random()*12-6});
+    }
+  }
+  function draw(dt){
+    c.resetTransform();c.drawImage(background,0,0);
+    c.setTransform(scale,0,0,scale,canvas.width*.5,canvas.height*.5-scale*90);
+    for(let i=0;i<18;i++){
+      const px=sin(i*21+now*.1)*W*.5,py=(i*15+now*(2+i%5))%170;
+      oval(c,px,py,.45+i%3*.2,.45+i%3*.2,'#fff7cf95');
+    }
+    spindle();
+    for(let y=top;y<=base;y++){
+      if(now-release>1.25&&!fingers.size)cuts[y]*=exp(-dt*2);
+      widths[y]=radius(y)-cuts[y];
+    }
+    vase();
+    if(fingers.size){
+      for(const point of fingers.values()){
+        cut(point.y,point.side,18,dt);tool(point.y,point.side,true);
+      }
+    }else{
+      autoY=mix(autoY,hover?.y??(82+sin(now*.83)*37),1-exp(-dt*12));
+      const side=hover?.side??1;
+      cut(autoY,side,hover?9:0,dt);
+      tool(autoY,side,true);
+    }
+    for(let i=shavings.length-1;i>=0;i--){
+      const s=shavings[i];
+      s.vy+=dt*154;s.x+=s.vx*dt;s.y+=s.vy*dt;s.a+=s.spin*dt;
+      if(s.y>159){shavings.splice(i,1);continue;}
+      curl(s.x,s.y,s.r,s.a);
+    }
+    for(let i=0;i<15;i++){
+      const x=(i%2?-1:1)*(50+i*2.4+cos(i*1.3)*2.8),y=159+sin(i*2.5)*8;
+      oval(c,x,y+2,4,1,'#61301355');
+      curl(x,y,.35+i%4*.06,i*.7);
+    }
+  }
+  function input(e){
+    if(reduce.matches||!background||!canvas.clientHeight)return;
+    const y=90+(e.clientY/canvas.clientHeight-.5)*H;
+    const point={y:clamp(y,top+9,base-8),side:e.clientX<canvas.clientWidth/2?-1:1};
+    if(e.type==='pointerdown'||fingers.has(e.pointerId)){
+      fingers.set(e.pointerId,point);hover=null;
+    }else if(e.pointerType!=='touch')hover=point;
+    release=now;
+  }
+  canvas.addEventListener('pointerdown',input);
+  canvas.addEventListener('pointermove',input);
+  for(const type of ['pointerleave','pointercancel','pointerup']){
+    canvas.addEventListener(type,e=>{fingers.delete(e.pointerId);hover=null;release=now;});
+  }
+  function resize(){
+    const dpr=Math.min(2,window.devicePixelRatio||1);
+    const w=Math.round(canvas.clientWidth*dpr),h=Math.round(canvas.clientHeight*dpr);
+    if(!w||!h||(background&&canvas.width===w&&canvas.height===h))return;
+    canvas.width=w;canvas.height=h;
+    scale=Math.min(h/180,w/219);W=w/scale;H=h/scale;
+    workshop();draw(0);
+  }
+  function tick(stamp){
+    if(reduce.matches)return;
+    if(background&&stamp-last>=32){
+      const dt=Math.min(.055,(stamp-last)/1000);last=stamp;now+=dt;
+      draw(dt);
+    }
+    requestAnimationFrame(tick);
+  }
+  addEventListener('resize',resize);
+  new ResizeObserver(resize).observe(canvas);
+  reduce.addEventListener('change',()=>{if(!reduce.matches)requestAnimationFrame(tick);});
+  resize();requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>
